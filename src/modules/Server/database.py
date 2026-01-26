@@ -11,15 +11,18 @@
 
 import random
 
-
 class Database(object):
 
     """Class containing a database implementation."""
 
     def __init__(self, db_file):
+
         self.db_file = db_file
         self.rand = random.Random()
         self.rand.seed()
+
+        content = open(self.db_file).read()
+        self.fortunes = content.split("\n%\n")
         #
         # Your code here.
         #
@@ -27,6 +30,10 @@ class Database(object):
 
     def read(self):
         """Read a random location in the database."""
+      
+        if self.fortunes:
+            random_fortune = self.rand.choice(self.fortunes)
+            return random_fortune
         #
         # Your code here.
         #
@@ -37,4 +44,9 @@ class Database(object):
         #
         # Your code here.
         #
+        self.fortunes.append(fortune)
+        open(self.db_file, "a").write(fortune+ "\n%\n")
+        
+
         pass
+
