@@ -22,31 +22,26 @@ class Database(object):
         self.rand.seed()
 
         content = open(self.db_file).read()
-        self.fortunes = content.split("\n%\n")
-        #
-        # Your code here.
-        #
-        pass
+        if not content:
+            self.fortunes = []
+        else:
+            self.fortunes = content.split("\n%\n")
 
     def read(self):
         """Read a random location in the database."""
       
-        if self.fortunes:
-            random_fortune = self.rand.choice(self.fortunes)
-            return random_fortune
-        #
-        # Your code here.
-        #
-        pass
+        try:
+            return self.rand.choice(self.fortunes)
+        except Exception as e:
+            raise e
+        
 
     def write(self, fortune):
         """Write a new fortune to the database."""
-        #
-        # Your code here.
-        #
+
         self.fortunes.append(fortune)
         open(self.db_file, "a").write(fortune+ "\n%\n")
         
 
-        pass
+        
 
