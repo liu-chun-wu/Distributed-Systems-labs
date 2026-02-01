@@ -67,16 +67,36 @@ class DatabaseProxy(object):
     # Public methods
 
     def read(self):
-        #
-        # Your code here.
-        #
-        pass
+        json_request = json.dumps({"method": "read", "args": None}) + "\n"
+
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.connect(self.address)
+            sock.sendall(json_request.encode())
+
+            response = sock.recv(1024)
+            
+            json_response = response.decode()
+            data = json.loads(json_response)
+            if "error" in data:
+                return data["error"]
+            else:
+                return data["result"]
+           
 
     def write(self, fortune):
-        #
-        # Your code here.
-        #
-        pass
+
+        json_request = json.dumps({"method": "write", "args": fortune}) + "\n"
+
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.connect(self.address)
+            sock.sendall(json_request.encode())
+            response = sock.recv(1024)
+            
+            json_response = response.decode()
+            data = json.loads(json_response)
+            if "error" in data:
+                return data["error"]
+
 
 # -----------------------------------------------------------------------------
 # The main program
