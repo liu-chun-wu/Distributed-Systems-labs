@@ -34,18 +34,26 @@ class ReadWriteLock(object):
     
     # Public methods
     def read_acquire(self):
-        if self.reader_count == 0:
-            self.writer_lock.acquire()
+        self.reader_lock.acquire()
+        
         self.reader_count += 1
-
+        if self.reader_count == 1:
+                self.writer_lock.acquire()
+        
+        self.reader_lock.release()
+        
     def read_release(self):
+        self.reader_lock.acquire()
         self.reader_count -= 1
+
         if self.reader_count == 0:
             self.writer_lock.release()
 
-    def write_acquire(self):
-        if self.reader_count == 0:
-            self.writer_lock.acquire()
+        self.reader_lock.release()
 
+    def write_acquire(self):
+        self.writer_lock.acquire()
+            
     def write_release(self):
         self.writer_lock.release()
+    
