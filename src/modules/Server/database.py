@@ -36,8 +36,11 @@ class Database(object):
         # Each fortune is separated by a line containing only '%'
         parts = raw.split("\n%\n")
 
-        # Remove possible empty last part / trailing newlines
-        self.fortunes = [p.strip("\n") for p in parts if p.strip()]
+        # Remove whitespace and newlines, and ignore empty fortunes
+        self.fortunes = []
+        for p in parts:
+            if p.strip():
+                self.fortunes.append(p.strip("\n"))
 
     def read(self):
         """Read a random location in the database."""
