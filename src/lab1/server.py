@@ -15,7 +15,6 @@ import socket
 import json
 import random
 import argparse
-
 import sys
 
 sys.path.append("../modules")
@@ -69,7 +68,7 @@ class Server(object):
 
     def __init__(self, db_file):
         self.db = Database(db_file)
-        self.rwlock = ReadWriteLock()
+        self.rw_lock = ReadWriteLock()
 
     # Public methods
 
@@ -175,7 +174,7 @@ class Request(threading.Thread):
                 raise AttributeError(f"Unknown method: {method}")
 
             # 4) Dispatch: call Server.<method>(*args)
-            func = getattr(self.server, method)
+            func = getattr(self.db_server, method)
             result = func(*args)
 
             # 5) Success response
