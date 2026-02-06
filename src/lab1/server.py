@@ -8,7 +8,6 @@
 #
 # Copyright 2012 Linkoping University
 # -----------------------------------------------------------------------------
-
 """Server that serves clients trying to work with the database."""
 
 import threading
@@ -18,6 +17,7 @@ import random
 import argparse
 
 import sys
+
 sys.path.append("../modules")
 from Server.database import Database
 from Server.Lock.readWriteLock import ReadWriteLock
@@ -34,15 +34,21 @@ parallel.\
 """
 parser = argparse.ArgumentParser(description=description)
 parser.add_argument(
-    "-p", "--port", metavar="PORT", dest="port", type=int,
-    default=rand.randint(1, 10000) + 40000, choices=range(40001, 50000),
+    "-p",
+    "--port",
+    metavar="PORT",
+    dest="port",
+    type=int,
+    default=rand.randint(1, 10000) + 40000,
+    choices=range(40001, 50000),
     help="Set the port to listen to. Values in [40001, 50000]. "
-         "The default value is chosen at random."
-)
-parser.add_argument(
-    "-f", "--file", metavar="FILE", dest="file", default="dbs/fortune.db",
-    help="Set the database file. Default: dbs/fortune.db."
-)
+    "The default value is chosen at random.")
+parser.add_argument("-f",
+                    "--file",
+                    metavar="FILE",
+                    dest="file",
+                    default="dbs/fortune.db",
+                    help="Set the database file. Default: dbs/fortune.db.")
 opts = parser.parse_args()
 
 db_file = opts.file
@@ -54,7 +60,6 @@ server_address = ("", opts.port)
 
 
 class Server(object):
-
     """Class that provides synchronous access to the database."""
 
     def __init__(self, db_file):
@@ -68,18 +73,25 @@ class Server(object):
         # Your code here.
         # Don't forget about locking!
         #
-        pass
+        self.rw_lock.read_acquire()
+        try:
+            return self.db.read()
+        finally:
+            self.rw_lock.read_release()
 
     def write(self, fortune):
         #
         # Your code here.
         # Don't forget about locking!
         #
-        pass
+        self.rw_lock.write_acquire()
+        try:
+            return self.db.write(fortune)
+        finally:
+            self.rw_lock.write_release()
 
 
 class Request(threading.Thread):
-
     """ Class for handling incoming requests.
         Each request is handled in a separate thread.
     """
@@ -141,6 +153,7 @@ class Request(threading.Thread):
             print("\t{}: {}".format(type(e), e))
         finally:
             self.conn.close()
+
 
 # -----------------------------------------------------------------------------
 # The main program
