@@ -1,3 +1,4 @@
 *.pyc
 fortune.db
 srv_address.tmp
+server.log
