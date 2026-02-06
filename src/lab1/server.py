@@ -64,28 +64,20 @@ class Server(object):
     # Public methods
 
     def read(self):
-        try:
-            self.rwlock.read_acquire()
-            result = self.db.read()
-        except Exception as e:
-            raise e
-        finally:
-            self.rwlock.read_release()
-        return result
+        #
+        # Your code here.
+        # Don't forget about locking!
+        #
+        pass
 
     def write(self, fortune):
+        #
+        # Your code here.
+        # Don't forget about locking!
+        #
+        pass
 
-        try:
-            self.rwlock.write_acquire()
-            self.db.write(fortune)
-        except Exception as e:
-            raise e
-        finally:
-            self.rwlock.write_release()
-        return 
 
-        
-        
 class Request(threading.Thread):
 
     """ Class for handling incoming requests.
@@ -124,28 +116,10 @@ class Request(threading.Thread):
                         }
                     }
         """
-        try:
-            
-            req = json.loads(request)
-            method = req["method"]
-            args = req["args"]
-            
-            if method == "read":
-                result = self.db_server.read()
-            elif method == "write":
-                result = self.db_server.write(args)
-            response = {"result": result}
-        except Exception as e:
-            
-            response = {
-                "error": {
-                    "name": type(e).__name__,
-                    "args": e.args
-                }
-            }
-        
-        return json.dumps(response)
-
+        #
+        # Your code here.
+        #
+        pass
 
     def run(self):
         try:
@@ -195,4 +169,3 @@ try:
             continue
 except KeyboardInterrupt:
     pass
-

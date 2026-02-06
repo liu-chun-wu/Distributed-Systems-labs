@@ -34,26 +34,25 @@ class ReadWriteLock(object):
     
     # Public methods
     def read_acquire(self):
-        self.reader_lock.acquire()
-        
-        self.reader_count += 1
-        if self.reader_count == 1:
-                self.writer_lock.acquire()
-        
-        self.reader_lock.release()
-        
+        pass    
+        #
+        # Your code here. Replace the "pass" line above with useful code. pass is a no-op.
+        #
+
     def read_release(self):
-        self.reader_lock.acquire()
-        self.reader_count -= 1
-
-        if self.reader_count == 0:
-            self.writer_lock.release()
-
-        self.reader_lock.release()
+        pass
+        #
+        # Your code here. Replace the "pass" line above with useful code. pass is a no-op.
+        #
 
     def write_acquire(self):
-        self.writer_lock.acquire()
-            
+        pass
+        #
+        # Your code here. Replace the pass line above.
+        #
+
     def write_release(self):
-        self.writer_lock.release()
-    
+        pass
+        #
+        # Your code here. Replace the pass line above.
+        #
