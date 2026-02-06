@@ -6,14 +6,12 @@
 #
 # Copyright 2012 Linkoping University
 # -----------------------------------------------------------------------------
-
 """Class implementing a readers-writers lock."""
 
 import threading
 
 
 class ReadWriteLock(object):
-
     """Reader-Writer lock.
 
     Implements a lock between several threads where some of them only
@@ -31,28 +29,42 @@ class ReadWriteLock(object):
         self.reader_count = 0
         self.reader_lock = threading.Lock()
         self.writer_lock = threading.Lock()
-    
+
     # Public methods
     def read_acquire(self):
-        pass    
         #
         # Your code here. Replace the "pass" line above with useful code. pass is a no-op.
         #
+
+        # Use reader_lock to protect reader_count updates
+        # with statement automatically acquires and releases the lock
+        with self.reader_lock:
+            self.reader_count += 1
+            # First reader blocks writers, while other readers can proceed
+            if self.reader_count == 1:
+                self.writer_lock.acquire()
 
     def read_release(self):
-        pass
         #
         # Your code here. Replace the "pass" line above with useful code. pass is a no-op.
         #
 
+        # Use reader_lock to protect reader_count updates
+        # with statement automatically acquires and releases the lock
+        with self.reader_lock:
+            self.reader_count -= 1
+            # Last reader unblocks writers, allowing writers to proceed
+            if self.reader_count == 0:
+                self.writer_lock.release()
+
     def write_acquire(self):
-        pass
         #
         # Your code here. Replace the pass line above.
         #
+        self.writer_lock.acquire()
 
     def write_release(self):
-        pass
         #
         # Your code here. Replace the pass line above.
         #
+        self.writer_lock.release()
