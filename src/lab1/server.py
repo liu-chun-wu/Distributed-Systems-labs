@@ -57,6 +57,11 @@ server_address = ("", opts.port)
 # -----------------------------------------------------------------------------
 # Auxiliary classes
 # -----------------------------------------------------------------------------
+"""
+References:
+https://www.w3schools.com/python/python_try_except.asp
+https://www.w3schools.com/python/python_json.asp
+"""
 
 
 class Server(object):
@@ -74,6 +79,7 @@ class Server(object):
         # Don't forget about locking!
         #
         self.rw_lock.read_acquire()
+        # try-finally block ensures that the lock is released even if an error occurs
         try:
             return self.db.read()
         finally:
@@ -85,6 +91,7 @@ class Server(object):
         # Don't forget about locking!
         #
         self.rw_lock.write_acquire()
+        # try-finally block ensures that the lock is released even if an error occurs
         try:
             return self.db.write(fortune)
         finally:
@@ -131,7 +138,52 @@ class Request(threading.Thread):
         #
         # Your code here.
         #
-        pass
+        import json
+
+        def error_response(exc):
+            # Serialize exception class name + args (must be JSON-serializable)
+            return json.dumps({
+                "error": {
+                    "name": exc.__class__.__name__,
+                    "args": list(getattr(exc, "args", ()))
+                }
+            })
+
+        try:
+            # 1) Parse JSON
+            data = json.loads(request)
+
+            # 2) Validate basic structure
+            if not isinstance(data, dict):
+                raise ValueError("Request must be a JSON object")
+
+            if "method" not in data:
+                raise ValueError("Missing 'method'")
+            if "args" not in data:
+                raise ValueError("Missing 'args'")
+
+            method = data["method"]
+            args = data["args"]
+
+            if not isinstance(method, str):
+                raise ValueError("'method' must be a string")
+            if not isinstance(args, list):
+                raise ValueError("'args' must be a list")
+
+            # 3) Allow only known RPC methods (basic safety)
+            if method not in ("read", "write"):
+                raise AttributeError(f"Unknown method: {method}")
+
+            # 4) Dispatch: call Server.<method>(*args)
+            func = getattr(self.server, method)
+            result = func(*args)
+
+            # 5) Success response
+            return json.dumps({"result": result})
+
+        except Exception as e:
+            # Any failure becomes a protocol error response
+            return error_response(e)
 
     def run(self):
         try:
