@@ -6,14 +6,19 @@
 #
 # Copyright 2012 Linkoping University
 # -----------------------------------------------------------------------------
-
 """Implementation of a simple database class."""
 
 import random
+"""
+References:
+https://www.w3schools.com/python/python_file_handling.asp
+https://www.w3schools.com/python/python_file_open.asp
+https://www.w3schools.com/python/python_file_write.asp
+https://www.w3schools.com/python/python_strings_methods.asp
+"""
 
 
 class Database(object):
-
     """Class containing a database implementation."""
 
     def __init__(self, db_file):
@@ -23,18 +28,45 @@ class Database(object):
         #
         # Your code here.
         #
-        pass
+
+        # Load fortunes from file.
+        raw = open(self.db_file, "r", encoding="utf-8",
+                   errors="replace").read()
+
+        # Each fortune is separated by a line containing only '%'
+        parts = raw.split("\n%\n")
+
+        # Remove possible empty last part / trailing newlines
+        self.fortunes = [p.strip("\n") for p in parts if p.strip()]
 
     def read(self):
         """Read a random location in the database."""
         #
         # Your code here.
         #
-        pass
+
+        # If the database is empty, print a message and return None. Otherwise, return a random fortune.
+        if not self.fortunes:
+            return "fortune is empty"
+        else:
+            return self.rand.choice(self.fortunes)
 
     def write(self, fortune):
         """Write a new fortune to the database."""
         #
         # Your code here.
         #
-        pass
+
+        # Remove leading and trailing whitespace, and ignore empty fortunes.
+        fortune = (fortune or "").strip()
+        if not fortune:
+            return
+
+        # Append the new fortune to array of fortunes in memory
+        self.fortunes.append(fortune)
+
+        # Write the new fortune to the file (can auto close the file after writing)
+        with open(self.db_file, "a", encoding="utf-8") as f:
+            # Remove redundant newlines in input
+            f.write(fortune.rstrip("\n"))
+            f.write("\n%\n")
