@@ -22,6 +22,10 @@ import argparse
 References:
 https://www.w3schools.com/python/ref_keyword_raise.asp
 """
+# Max time to establish the TCP connection (seconds)
+CONNECT_TIMEOUT = 3.0
+# Max time to wait for the server reply after sending a request (seconds)
+READ_TIMEOUT = 5.0
 
 
 def address(path):
@@ -83,9 +87,14 @@ class DatabaseProxy(object):
         req_line = json.dumps(req_obj) + "\n"
 
         try:
-            # 2) Open TCP connection
-            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            sock.connect((self.server_host, self.server_port))
+            # 2.1) Open TCP connection with a CONNECT timeout
+            #    create_connection applies the timeout to the connection establishment phase.
+            sock = socket.create_connection(
+                (self.server_host, self.server_port), timeout=CONNECT_TIMEOUT)
+
+            # 2.2) Set a READ timeout for subsequent socket operations
+            #    This prevents readline() from blocking forever if the server stalls or the network is stuck.
+            sock.settimeout(READ_TIMEOUT)
 
             # 3) Use file-like object for readline()/write()
             f = sock.makefile(mode="rw")
@@ -128,18 +137,23 @@ class DatabaseProxy(object):
             # If response doesn't match protocol
             raise CommunicationError("Malformed response from server")
 
+        except socket.timeout as e:
+            # socket.timeout means connect/read exceeded our limits (prevents infinite hangs)
+            raise CommunicationError(f"timeout: {e}")
         except (OSError, ValueError) as e:
             # OSError: socket/connect issues, etc.
             # ValueError: json.loads failed
             raise CommunicationError(str(e))
         finally:
-            # Clean up sockets/files
+            # Clean up resources safely, even if connect() failed before f/sock were created.
             try:
-                f.close()
+                if f is not None:
+                    f.close()
             except Exception:
                 pass
             try:
-                sock.close()
+                if sock is not None:
+                    sock.close()
             except Exception:
                 pass
 

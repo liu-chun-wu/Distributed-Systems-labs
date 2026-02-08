@@ -21,6 +21,11 @@ sys.path.append("../modules")
 from Server.database import Database
 from Server.Lock.readWriteLock import ReadWriteLock
 
+# Max number of bytes allowed for a single JSON request line (newline-delimited protocol).
+MAX_REQUEST_LINE_BYTES = 8192  # 8 KB is plenty for this lab's requests
+# Max time to wait for a client to send a full request line / allow the server to reply.
+CONN_READ_TIMEOUT = 15.0  # seconds
+
 # -----------------------------------------------------------------------------
 # Initialize and read the command line arguments
 # -----------------------------------------------------------------------------
@@ -191,7 +196,31 @@ class Request(threading.Thread):
             # Read the request in a serialized form (JSON).
             # Note how a line is supposed to end.
             # https://docs.python.org/3.10/library/io.html#io.IOBase.readline
-            request = worker.readline()
+            # request = worker.readline()
+
+            # Apply a read timeout so a client cannot keep a thread blocked forever.
+            # This also bounds how long readline() may block while waiting for '\n'.
+            self.conn.settimeout(CONN_READ_TIMEOUT)
+
+            # Read at most MAX_REQUEST_LINE_BYTES + 1 bytes so we can detect oversize lines.
+            request = worker.readline(MAX_REQUEST_LINE_BYTES + 1)
+
+            # If we hit the limit without seeing a newline, the request line is too long.
+            # This prevents a malicious client from sending an unbounded line (DoS).
+            if len(request
+                   ) > MAX_REQUEST_LINE_BYTES and not request.endswith("\n"):
+                # Reply with a normal error JSON (same shape as other server-side errors),
+                # then close the connection by returning from run().
+                result = json.dumps({
+                    "error": {
+                        "name": "ValueError",
+                        "args": ["Request line too long"]
+                    }
+                })
+                worker.write(result + "\n")
+                worker.flush()
+                return
+
             # Process the request.
             result = self.process_request(request)
             # Send the result.
