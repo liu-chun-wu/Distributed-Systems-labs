@@ -30,8 +30,9 @@ class Database(object):
         #
 
         # Load fortunes from file.
-        raw = open(self.db_file, "r", encoding="utf-8",
-                   errors="replace").read()
+        with open(self.db_file, "r", encoding="utf-8",
+                  errors="replace") as f:
+            raw = f.read()
 
         # Each fortune is separated by a line containing only '%'
         parts = raw.split("\n%\n")
@@ -48,9 +49,9 @@ class Database(object):
         # Your code here.
         #
 
-        # If the database is empty, print a message and return None. Otherwise, return a random fortune.
+        # If the database is empty, return None. Otherwise, return a random fortune.
         if not self.fortunes:
-            return "fortune is empty"
+            return None
         else:
             return self.rand.choice(self.fortunes)
 
