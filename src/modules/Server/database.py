@@ -22,6 +22,8 @@ class Database(object):
     """Class containing a database implementation."""
 
     def __init__(self, db_file):
+        if not db_file:
+            raise ValueError("db_file must be a non-empty path")
         self.db_file = db_file
         self.rand = random.Random()
         self.rand.seed()
@@ -49,9 +51,9 @@ class Database(object):
         # Your code here.
         #
 
-        # If the database is empty, return None. Otherwise, return a random fortune.
+        # If the database is empty, raise an exception. Otherwise, return a random fortune.
         if not self.fortunes:
-            return None
+            raise LookupError("fortune database is empty")
         else:
             return self.rand.choice(self.fortunes)
 
@@ -64,7 +66,7 @@ class Database(object):
         # Remove leading and trailing whitespace, and ignore empty fortunes.
         fortune = (fortune or "").strip()
         if not fortune:
-            return
+            raise ValueError("fortune must be a non-empty string")
 
         # Append the new fortune to array of fortunes in memory
         self.fortunes.append(fortune)
