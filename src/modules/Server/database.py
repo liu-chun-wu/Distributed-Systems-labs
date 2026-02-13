@@ -73,5 +73,3 @@ class Database(object):
             # Remove redundant newlines in input
             f.write(fortune.rstrip("\n"))
             f.write("\n%\n")
-
-        return "fortune added"
