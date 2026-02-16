@@ -10,7 +10,22 @@
 import threading
 import socket
 import json
+"""References
+# W3Schools - Python JSON: https://www.w3schools.com/python/python_json.asp
+# W3Schools - JSON module reference: https://www.w3schools.com/python/ref_module_json.asp
 
+# W3Schools - Python socket module reference: https://www.w3schools.com/python/ref_module_socket.asp
+# W3Schools - Python threading module reference: https://www.w3schools.com/python/ref_module_threading.asp
+
+# W3Schools - try/except (exception handling): https://www.w3schools.com/python/python_try_except.asp
+# W3Schools - raise keyword: https://www.w3schools.com/python/ref_keyword_raise.asp
+# W3Schools - Built-in exceptions reference: https://www.w3schools.com/python/python_ref_exceptions.asp
+
+# W3Schools - getattr(): https://www.w3schools.com/python/ref_func_getattr.asp
+# W3Schools - globals(): https://www.w3schools.com/python/ref_func_globals.asp
+# W3Schools - type(): https://www.w3schools.com/python/ref_func_type.asp
+# W3Schools - isinstance(): https://www.w3schools.com/python/ref_func_isinstance.asp
+"""
 """Object Request Broker
 
 This module implements the infrastructure needed to transparently create
@@ -35,7 +50,6 @@ class CommunicationError(Exception):
 
 
 class Stub(object):
-
     """ Stub for generic objects distributed over the network.
 
     This is  wrapper object for a socket.
@@ -49,71 +63,62 @@ class Stub(object):
         """
         Perform a Remote Method Invocation (RMI) on the remote object.
 
-        Expected request/response style (Lab1/Lab2):
-        - Send one JSON object describing the call.
-        - Receive one JSON object containing either:
-            * {"result": <value>}  (success)
-            * {"error": {"name": <ExceptionClassName>, "args": [..]}} (failure)
-
-        Any network/protocol issue should raise CommunicationError.
+        Protocol:
+        - One JSON object per line (newline-terminated).
+        - Reply is either:
+            {"result": ...}
+            or
+            {"error": {"name": "...", "args": [...]}}
         """
-
-        # --- 1) Build request message (marshall) ---
         request_obj = {
             "method": method,
             "args": list(args),
         }
 
-        wire = (json.dumps(request_obj) + "\n").encode("utf-8")
-
-        # --- 2) Send request and receive reply (request/reply over TCP) ---
         try:
-            # Use a short timeout so failures don't block forever.
             with socket.create_connection(self.address, timeout=3.0) as sock:
-                sock.sendall(wire)
+                # Wrap the socket into a text file-like object for line-based JSON.
+                # IMPORTANT: We must flush() after write(), otherwise the data may stay buffered.
+                f = sock.makefile(mode="rw", encoding="utf-8", newline="\n")
 
-                # Read until newline (one JSON object per line).
-                buf = b""
-                while b"\n" not in buf:
-                    chunk = sock.recv(4096)
-                    if not chunk:
-                        # Connection closed before we got a full JSON reply.
-                        raise CommunicationError("Connection closed while waiting for reply")
-                    buf += chunk
+                # Send request (one JSON line)
+                f.write(json.dumps(request_obj) + "\n")
+                f.flush()
+
+                # Receive reply (one JSON line)
+                line = f.readline()
+                if line == "":
+                    raise CommunicationError(
+                        "Connection closed while waiting for reply")
 
         except (OSError, CommunicationError) as e:
-            # Wrap any socket-level failure as a CommunicationError (lab requirement).
             if isinstance(e, CommunicationError):
                 raise
             raise CommunicationError(str(e))
 
-        # --- 3) Decode reply (unmarshall) ---
-        line = buf.split(b"\n", 1)[0].decode("utf-8", errors="strict")
+        # Decode reply JSON
         try:
             reply = json.loads(line)
         except json.JSONDecodeError as e:
             raise CommunicationError(f"Invalid JSON reply: {e}")
 
-        # --- 4) Handle success vs error ---
-        if isinstance(reply, dict) and "error" in reply and reply["error"] is not None:
+        # Handle error vs result
+        if isinstance(
+                reply,
+                dict) and "error" in reply and reply["error"] is not None:
             err = reply["error"]
-
-            # Defensive parsing (protocol violations -> CommunicationError)
             if not isinstance(err, dict) or "name" not in err:
                 raise CommunicationError(f"Malformed error reply: {reply}")
 
             exc_name = err.get("name")
             exc_args = err.get("args", [])
-
-            # The lab requires: raise the exception as if it occurred locally,
-            # and do NOT assume the exception class exists locally.
             if not isinstance(exc_args, list):
                 exc_args = [exc_args]
 
-            # Create a new exception class dynamically if it's not available.
+            # Dynamically create exception class if it does not exist locally.
             exc_cls = globals().get(exc_name)
             if exc_cls is None or not isinstance(exc_cls, type):
-                exc_cls = type(exc_name, (BaseException,), {})
+                exc_cls = type(exc_name, (BaseException, ), {})
                 globals()[exc_name] = exc_cls
 
             raise exc_cls(*exc_args)
@@ -121,19 +126,18 @@ class Stub(object):
         if isinstance(reply, dict) and "result" in reply:
             return reply["result"]
 
-        # If neither result nor error exists, protocol is broken.
         raise CommunicationError(f"Malformed reply: {reply}")
-
 
     def __getattr__(self, attr):
         """Forward call to name over the network at the given address."""
+
         def rmi_call(*args):
             return self._rmi(attr, *args)
+
         return rmi_call
 
 
 class Request(threading.Thread):
-
     """Run the incoming requests on the owner object of the skeleton."""
 
     def __init__(self, owner, conn, addr):
@@ -147,79 +151,105 @@ class Request(threading.Thread):
         """
         Handle exactly one incoming RMI request on this TCP connection.
 
-        Protocol (Lab1/Lab2 style):
-        - One JSON object per line (newline-terminated).
-        - Request: {"method": <str>, "args": <list>}
-        - Reply success: {"result": <value>}
-        - Reply error: {"error": {"name": <ExceptionClassName>, "args": [..]}}
-
-        Any malformed request is replied with CommunicationError.
+        Line-based JSON protocol (Lab1/Lab2 style):
+        - Request: {"method": <str>, "args": <list>}\n
+        - Reply success: {"result": <value>}\n
+        - Reply error: {"error": {"name": <ExceptionClassName>, "args": [..]}}\n
         """
         try:
-            # --- 1) Read until newline ---
-            buf = b""
-            while b"\n" not in buf:
-                chunk = self.conn.recv(4096)
-                if not chunk:
-                    # Client closed connection prematurely.
-                    return
-                buf += chunk
+            # Wrap the connection as a text stream for newline-delimited JSON.
+            # IMPORTANT: Always flush() after writing, because makefile() is buffered.
+            f = self.conn.makefile(mode="rw", encoding="utf-8", newline="\n")
 
-            line = buf.split(b"\n", 1)[0].decode("utf-8", errors="strict")
+            # --- 1) Read one JSON line ---
+            line = f.readline()
+            if line == "":
+                # Client closed connection without sending anything.
+                return
 
             # --- 2) Parse JSON request ---
             try:
                 req = json.loads(line)
-                print(f"\n [RMI-IN] from={self.addr} payload={req}", flush=True)
             except json.JSONDecodeError as e:
-                reply = {"error": {"name": "CommunicationError", "args": [f"Invalid JSON request: {e}"]}}
-                self.conn.sendall((json.dumps(reply) + "\n").encode("utf-8"))
+                reply = {
+                    "error": {
+                        "name": "CommunicationError",
+                        "args": [f"Invalid JSON request: {e}"]
+                    }
+                }
+                f.write(json.dumps(reply) + "\n")
+                f.flush()
                 return
 
-            # Defensive checks: must have method and args.
-            if (not isinstance(req, dict)) or ("method" not in req) or ("args" not in req):
-                reply = {"error": {"name": "CommunicationError", "args": [f"Malformed request: {req}"]}}
-                self.conn.sendall((json.dumps(reply) + "\n").encode("utf-8"))
+            # Defensive checks
+            if (not isinstance(req, dict)) or ("method"
+                                               not in req) or ("args"
+                                                               not in req):
+                reply = {
+                    "error": {
+                        "name": "CommunicationError",
+                        "args": [f"Malformed request: {req}"]
+                    }
+                }
+                f.write(json.dumps(reply) + "\n")
+                f.flush()
                 return
 
             method_name = req["method"]
             args = req["args"]
-
             if not isinstance(method_name, str) or not isinstance(args, list):
-                reply = {"error": {"name": "CommunicationError", "args": [f"Malformed request fields: {req}"]}}
-                self.conn.sendall((json.dumps(reply) + "\n").encode("utf-8"))
+                reply = {
+                    "error": {
+                        "name": "CommunicationError",
+                        "args": [f"Malformed request fields: {req}"]
+                    }
+                }
+                f.write(json.dumps(reply) + "\n")
+                f.flush()
                 return
 
-            # --- 3) Dispatch to the owner object ---
+            # DEBUG: show Name Service check() payloads (optional but useful)
+            if method_name == "check":
+                print(f"[NS-CHECK] from={self.addr} payload={req}", flush=True)
+
+            # --- 3) Dispatch to owner object ---
             try:
                 target = getattr(self.owner, method_name)
             except AttributeError:
-                # Non-existing function invoked.
-                reply = {"error": {"name": "AttributeError", "args": [f"No such method: {method_name}"]}}
-                self.conn.sendall((json.dumps(reply) + "\n").encode("utf-8"))
+                reply = {
+                    "error": {
+                        "name": "AttributeError",
+                        "args": [f"No such method: {method_name}"]
+                    }
+                }
+                f.write(json.dumps(reply) + "\n")
+                f.flush()
                 return
 
             try:
                 result = target(*args)
                 reply = {"result": result}
             except BaseException as e:
-                # Send exception back in a structured way.
-                reply = {"error": {"name": e.__class__.__name__, "args": list(getattr(e, "args", []))}}
+                reply = {
+                    "error": {
+                        "name": e.__class__.__name__,
+                        "args": list(getattr(e, "args", []))
+                    }
+                }
 
             # --- 4) Send reply ---
-            self.conn.sendall((json.dumps(reply) + "\n").encode("utf-8"))
+            f.write(json.dumps(reply) + "\n")
+            f.flush()
 
         finally:
-            # Always close the connection.
+            # Always close the underlying connection.
             try:
                 self.conn.close()
             except OSError:
                 pass
 
 
-
 class Skeleton(threading.Thread):
-
     """ Skeleton class for a generic owner.
 
     This is used to listen to an address of the network, manage incoming
@@ -234,8 +264,10 @@ class Skeleton(threading.Thread):
         self.daemon = True
 
         # --- Create a TCP listening socket for incoming RMI calls ---
-        # We set SO_REUSEADDR to avoid "Address already in use" during rapid restarts.
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+
+        # We set SO_REUSEADDR to avoid "Address already in use" during rapid restarts.
+        # for development convenience. In production, you might want to handle this more carefully.
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 
         # Bind and listen. Note: owner passes ('', port) so it listens on all interfaces.
@@ -257,9 +289,7 @@ class Skeleton(threading.Thread):
             Request(self.owner, conn, addr).start()
 
 
-
 class Peer:
-
     """Class, extended by objects that communicate over the network."""
 
     def __init__(self, l_address, ns_address, ptype):
@@ -277,8 +307,8 @@ class Peer:
         """Start the communication interface."""
 
         self.skeleton.start()
-        self.id, self.hash = self.name_service.register(self.type,
-                                                        self.address)
+        self.id, self.hash = self.name_service.register(
+            self.type, self.address)
 
     def destroy(self):
         """Unregister the object before removal."""
