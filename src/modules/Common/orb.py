@@ -46,10 +46,84 @@ class Stub(object):
         self.address = tuple(address)
 
     def _rmi(self, method, *args):
-        #
-        # Your code here.
-        #
-        pass
+        """
+        Perform a Remote Method Invocation (RMI) on the remote object.
+
+        Expected request/response style (Lab1/Lab2):
+        - Send one JSON object describing the call.
+        - Receive one JSON object containing either:
+            * {"result": <value>}  (success)
+            * {"error": {"name": <ExceptionClassName>, "args": [..]}} (failure)
+
+        Any network/protocol issue should raise CommunicationError.
+        """
+
+        # --- 1) Build request message (marshall) ---
+        request_obj = {
+            "method": method,
+            "args": list(args),
+        }
+
+        wire = (json.dumps(request_obj) + "\n").encode("utf-8")
+
+        # --- 2) Send request and receive reply (request/reply over TCP) ---
+        try:
+            # Use a short timeout so failures don't block forever.
+            with socket.create_connection(self.address, timeout=3.0) as sock:
+                sock.sendall(wire)
+
+                # Read until newline (one JSON object per line).
+                buf = b""
+                while b"\n" not in buf:
+                    chunk = sock.recv(4096)
+                    if not chunk:
+                        # Connection closed before we got a full JSON reply.
+                        raise CommunicationError("Connection closed while waiting for reply")
+                    buf += chunk
+
+        except (OSError, CommunicationError) as e:
+            # Wrap any socket-level failure as a CommunicationError (lab requirement).
+            if isinstance(e, CommunicationError):
+                raise
+            raise CommunicationError(str(e))
+
+        # --- 3) Decode reply (unmarshall) ---
+        line = buf.split(b"\n", 1)[0].decode("utf-8", errors="strict")
+        try:
+            reply = json.loads(line)
+        except json.JSONDecodeError as e:
+            raise CommunicationError(f"Invalid JSON reply: {e}")
+
+        # --- 4) Handle success vs error ---
+        if isinstance(reply, dict) and "error" in reply and reply["error"] is not None:
+            err = reply["error"]
+
+            # Defensive parsing (protocol violations -> CommunicationError)
+            if not isinstance(err, dict) or "name" not in err:
+                raise CommunicationError(f"Malformed error reply: {reply}")
+
+            exc_name = err.get("name")
+            exc_args = err.get("args", [])
+
+            # The lab requires: raise the exception as if it occurred locally,
+            # and do NOT assume the exception class exists locally.
+            if not isinstance(exc_args, list):
+                exc_args = [exc_args]
+
+            # Create a new exception class dynamically if it's not available.
+            exc_cls = globals().get(exc_name)
+            if exc_cls is None or not isinstance(exc_cls, type):
+                exc_cls = type(exc_name, (BaseException,), {})
+                globals()[exc_name] = exc_cls
+
+            raise exc_cls(*exc_args)
+
+        if isinstance(reply, dict) and "result" in reply:
+            return reply["result"]
+
+        # If neither result nor error exists, protocol is broken.
+        raise CommunicationError(f"Malformed reply: {reply}")
+
 
     def __getattr__(self, attr):
         """Forward call to name over the network at the given address."""
