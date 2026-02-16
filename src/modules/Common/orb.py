@@ -170,7 +170,7 @@ class Request(threading.Thread):
             # --- 2) Parse JSON request ---
             try:
                 req = json.loads(line)
-                print(f"[RMI-IN] from={self.addr} payload={req}", flush=True)
+                print(f"\n [RMI-IN] from={self.addr} payload={req}", flush=True)
             except json.JSONDecodeError as e:
                 reply = {"error": {"name": "CommunicationError", "args": [f"Invalid JSON request: {e}"]}}
                 self.conn.sendall((json.dumps(reply) + "\n").encode("utf-8"))
