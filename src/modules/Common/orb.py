@@ -144,10 +144,78 @@ class Request(threading.Thread):
         self.daemon = True
 
     def run(self):
-        #
-        # Your code here.
-        #
-        pass
+        """
+        Handle exactly one incoming RMI request on this TCP connection.
+
+        Protocol (Lab1/Lab2 style):
+        - One JSON object per line (newline-terminated).
+        - Request: {"method": <str>, "args": <list>}
+        - Reply success: {"result": <value>}
+        - Reply error: {"error": {"name": <ExceptionClassName>, "args": [..]}}
+
+        Any malformed request is replied with CommunicationError.
+        """
+        try:
+            # --- 1) Read until newline ---
+            buf = b""
+            while b"\n" not in buf:
+                chunk = self.conn.recv(4096)
+                if not chunk:
+                    # Client closed connection prematurely.
+                    return
+                buf += chunk
+
+            line = buf.split(b"\n", 1)[0].decode("utf-8", errors="strict")
+
+            # --- 2) Parse JSON request ---
+            try:
+                req = json.loads(line)
+                print(f"[RMI-IN] from={self.addr} payload={req}", flush=True)
+            except json.JSONDecodeError as e:
+                reply = {"error": {"name": "CommunicationError", "args": [f"Invalid JSON request: {e}"]}}
+                self.conn.sendall((json.dumps(reply) + "\n").encode("utf-8"))
+                return
+
+            # Defensive checks: must have method and args.
+            if (not isinstance(req, dict)) or ("method" not in req) or ("args" not in req):
+                reply = {"error": {"name": "CommunicationError", "args": [f"Malformed request: {req}"]}}
+                self.conn.sendall((json.dumps(reply) + "\n").encode("utf-8"))
+                return
+
+            method_name = req["method"]
+            args = req["args"]
+
+            if not isinstance(method_name, str) or not isinstance(args, list):
+                reply = {"error": {"name": "CommunicationError", "args": [f"Malformed request fields: {req}"]}}
+                self.conn.sendall((json.dumps(reply) + "\n").encode("utf-8"))
+                return
+
+            # --- 3) Dispatch to the owner object ---
+            try:
+                target = getattr(self.owner, method_name)
+            except AttributeError:
+                # Non-existing function invoked.
+                reply = {"error": {"name": "AttributeError", "args": [f"No such method: {method_name}"]}}
+                self.conn.sendall((json.dumps(reply) + "\n").encode("utf-8"))
+                return
+
+            try:
+                result = target(*args)
+                reply = {"result": result}
+            except BaseException as e:
+                # Send exception back in a structured way.
+                reply = {"error": {"name": e.__class__.__name__, "args": list(getattr(e, "args", []))}}
+
+            # --- 4) Send reply ---
+            self.conn.sendall((json.dumps(reply) + "\n").encode("utf-8"))
+
+        finally:
+            # Always close the connection.
+            try:
+                self.conn.close()
+            except OSError:
+                pass
+
 
 
 class Skeleton(threading.Thread):
@@ -164,16 +232,30 @@ class Skeleton(threading.Thread):
         self.address = address
         self.owner = owner
         self.daemon = True
-        #
-        # Your code here.
-        #
-        pass
+
+        # --- Create a TCP listening socket for incoming RMI calls ---
+        # We set SO_REUSEADDR to avoid "Address already in use" during rapid restarts.
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+
+        # Bind and listen. Note: owner passes ('', port) so it listens on all interfaces.
+        self.sock.bind(self.address)
+        self.sock.listen(50)  # backlog: allow bursts of incoming connections
 
     def run(self):
-        #
-        # Your code here.
-        #
-        pass
+        """
+        Accept incoming TCP connections and hand each one off to a Request thread.
+        """
+        while True:
+            try:
+                conn, addr = self.sock.accept()
+            except OSError:
+                # Socket closed or fatal error -> exit accept loop.
+                return
+
+            # Handle the connection in a separate thread so the skeleton can keep accepting.
+            Request(self.owner, conn, addr).start()
+
 
 
 class Peer:
