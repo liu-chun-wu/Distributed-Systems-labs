@@ -31,33 +31,21 @@ class PeerList(object):
         object has been registered with the name service.
         """
 
-        # 1) Ask Name Service for the peers of the same type/namespace.
-        #    NOTE: This may involve network communication.
+        # 1) Ask Name Service for the peers of the specific object type.
+        discovered = {}
         try:
             # orb.Peer (owner) has self.name_service and self.type from Lab2.
-            # Name service returns a dict: {peer_id: (host, port), ...}
+            # Name service returns a list of pairs
+            """Example of what name service returns:
+            discovered = [
+                [320, ['tlvm-4-1-4.ad.liu.se', 45630]],
+                [321, ['tlvm-4-1-4.ad.liu.se', 40680]],
+            ]
+            """
             discovered = self.owner.name_service.require_all(self.owner.type)
-            # Normalize discovered to a dict: {peer_id: address_tuple}
-            if isinstance(discovered, dict):
-                peers_dict = discovered
-            elif isinstance(discovered, list):
-                peers_dict = {}
-                for item in discovered:
-                    # Case 1: list of (pid, addr)
-                    if isinstance(item, (tuple, list)) and len(item) == 2:
-                        pid, paddr = item
-                        peers_dict[pid] = paddr
-                    else:
-                        # Case 2: list of peer_ids only (need another lookup step; ignore for now)
-                        # If your NS returns only ids, we can extend this after you show the actual list content.
-                        pass
-            else:
-                peers_dict = {}
-
         except Exception as e:
             # Requirement: stay alive even if remote invocation fails.
             print(f"[initialize] Failed to fetch peers from name service: {e}")
-            discovered = {}
 
         # 2) Decide which peers to add (lower-id rule) and build stubs locally.
         #    IMPORTANT: Do NOT do remote calls while holding the lock.
@@ -65,7 +53,7 @@ class PeerList(object):
 
         self.lock.acquire()
         try:
-            for pid, paddr in peers_dict.items():
+            for pid, paddr in discovered:
                 # Skip myself if name service includes me for some reason
                 if pid == self.owner.id:
                     continue
