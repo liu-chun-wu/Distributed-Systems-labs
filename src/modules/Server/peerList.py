@@ -87,16 +87,25 @@ class PeerList(object):
                 print(f"[initialize] Could not notify peer {pid}: {e}")
 
     def destroy(self):
-        """Unregister this peer from all others in the list."""
+        """Unregisters the current peer at all other known peers."""
+        # 1) Copy stubs while holding the lock (thread-safe snapshot)
+        to_notify = []
 
         self.lock.acquire()
         try:
-            #
-            # Your code here.
-            #
-            pass
+            # self.peers: {peer_id: orb.Stub(address)}
+            for pid, stub in self.peers.items():
+                to_notify.append((pid, stub))
         finally:
             self.lock.release()
+
+        # 2) Remote calls WITHOUT holding the lock
+        for pid, stub in to_notify:
+            try:
+                stub.unregister_peer(self.owner.id)
+            except Exception as e:
+                # Requirement: peer may be unreachable; ignore and continue.
+                print(f"[destroy] Could not notify peer {pid}: {e}")
 
     def register_peer(self, pid, paddr):
         """Register a new peer joining the network."""

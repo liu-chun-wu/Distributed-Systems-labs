@@ -8,7 +8,6 @@
 #
 # Copyright 2012 Linkoping University
 # -----------------------------------------------------------------------------
-
 """A simple chat client.
 
 This chat client retains a list of peers so that it can send messages
@@ -36,15 +35,21 @@ rand.seed()
 description = """Chat peer."""
 parser = argparse.ArgumentParser(description=description)
 parser.add_argument(
-    "-p", "--port", metavar="PORT", dest="port", type=int,
-    default=rand.randint(1, 10000) + 40000, choices=range(40001, 50000),
+    "-p",
+    "--port",
+    metavar="PORT",
+    dest="port",
+    type=int,
+    default=rand.randint(1, 10000) + 40000,
+    choices=range(40001, 50000),
     help="Set the port to listen to. Must be in the range 40001 .. 50000."
-         "The default value is chosen at random."
-)
-parser.add_argument(
-    "-t", "--type", metavar="TYPE", dest="type", default=object_type,
-    help="Set the type of the client."
-)
+    "The default value is chosen at random.")
+parser.add_argument("-t",
+                    "--type",
+                    metavar="TYPE",
+                    dest="type",
+                    default=object_type,
+                    help="Set the type of the client.")
 opts = parser.parse_args()
 
 local_port = opts.port
@@ -57,7 +62,6 @@ assert client_type != "object", "Change the object type to something unique!"
 
 
 class Client(orb.Peer):
-
     """Chat client class."""
 
     def __init__(self, local_address, ns_address, cient_type):
@@ -65,9 +69,9 @@ class Client(orb.Peer):
         orb.Peer.__init__(self, local_address, ns_address, client_type)
         self.peer_list = PeerList(self)
         self.dispatched_calls = {
-            "register_peer":     self.peer_list.register_peer,
-            "unregister_peer":   self.peer_list.unregister_peer,
-            "display_peers":     self.peer_list.display_peers
+            "register_peer": self.peer_list.register_peer,
+            "unregister_peer": self.peer_list.unregister_peer,
+            "display_peers": self.peer_list.display_peers
         }
         orb.Peer.start(self)
         self.peer_list.initialize()
@@ -96,6 +100,7 @@ class Client(orb.Peer):
             print(("Cannot send messages to {}."
                    "Make sure it is in the list of peers.").format(to_id))
 
+
 # -----------------------------------------------------------------------------
 # The main program
 # -----------------------------------------------------------------------------
@@ -103,6 +108,10 @@ class Client(orb.Peer):
 # Initialize the client object.
 local_address = (socket.getfqdn(), local_port)
 p = Client(local_address, name_service_address, client_type)
+
+print("""\
+This peer:
+    id: {:>2}, address: {}""".format(p.id, p.address))
 
 
 def menu():
@@ -113,6 +122,7 @@ Choose one of the following commands:
     h                       ::  print this menu,
     q                       ::  exit.\
 """)
+
 
 command = ""
 cursor = "{}({})> ".format(p.type, p.id)
