@@ -10,6 +10,31 @@
 
 import threading
 from Common import orb
+"""References 
+- getattr() (dynamic attribute/method lookup used by stub/proxy)
+  https://www.w3schools.com/python/ref_func_getattr.asp
+
+- hasattr() (optional: guard before calling a method)
+  https://www.w3schools.com/python/ref_func_hasattr.asp
+
+- isinstance() (check list vs dict before using .items())
+  https://www.w3schools.com/python/ref_func_isinstance.asp
+
+- Built-in exceptions list (e.g., AttributeError)
+  https://www.w3schools.com/python/python_ref_exceptions.asp
+
+- JSON (marshalling/unmarshalling request/reply payloads)
+  https://www.w3schools.com/python/python_json.asp
+
+- json module reference
+  https://www.w3schools.com/python/ref_module_json.asp
+
+- socket module reference (TCP connections used by RMI)
+  https://www.w3schools.com/python/ref_module_socket.asp
+
+- threading module reference (Thread / Lock / Condition patterns)
+  https://www.w3schools.com/python/ref_module_threading.asp
+"""
 
 
 class PeerList(object):
