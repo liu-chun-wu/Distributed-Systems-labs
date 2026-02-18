@@ -72,27 +72,28 @@ class PeerList(object):
             # Requirement: stay alive even if remote invocation fails.
             print(f"[initialize] Failed to fetch peers from name service: {e}")
 
-        # 2) Decide which peers to add (lower-id rule) and build stubs locally.
-        #    IMPORTANT: Do NOT do remote calls while holding the lock.
-        to_notify = []  # list of (peer_id, stub) that we will notify later
+        # 2) Add peers locally (under lock) and notify them (RMI) in the SAME loop.
+        #    IMPORTANT: Never perform remote calls while holding the lock.
+        for pid, paddr in discovered:
+            # Skip myself if name service includes me for some reason
+            if pid == self.owner.id:
+                continue
 
-        self.lock.acquire()
-        try:
-            for pid, paddr in discovered:
-                # Skip myself if name service includes me for some reason
-                if pid == self.owner.id:
-                    continue
+            # Lower-id rule (keep it, as required by the lab text)
+            if pid >= self.owner.id:
+                continue
 
-                # Lower-id rule to reduce risk of mutual initialization deadlocks
-                if pid < self.owner.id and pid not in self.peers:
+            # --- lock: only protect local shared state (self.peers) ---
+            self.lock.acquire()
+            try:
+                # Create / reuse stub
+                if pid not in self.peers:
                     self.peers[pid] = orb.Stub(paddr)
-                    to_notify.append((pid, self.peers[pid]))
-        finally:
-            self.lock.release()
+                stub = self.peers[pid]
+            finally:
+                self.lock.release()
 
-        # 3) Notify existing peers (remote calls, done WITHOUT holding the lock).
-        #    This tells them to add "me" into their peer list.
-        for pid, stub in to_notify:
+            # --- no lock: remote call (RMI) ---
             try:
                 stub.register_peer(self.owner.id, self.owner.address)
             except Exception as e:
