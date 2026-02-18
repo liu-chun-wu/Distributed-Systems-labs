@@ -86,12 +86,20 @@ class PeerList(object):
             # --- lock: only protect local shared state (self.peers) ---
             self.lock.acquire()
             try:
-                # Create / reuse stub
                 if pid not in self.peers:
                     self.peers[pid] = orb.Stub(paddr)
                 stub = self.peers[pid]
+            except Exception as e:
+                # Handle local exceptions INSIDE the lock scope as TA requested,
+                # but ensure we always release the lock (via finally).
+                print(f"[initialize] Local update failed for peer {pid}: {e}")
+                stub = None
             finally:
                 self.lock.release()
+
+            # If local update failed, skip remote notification for this pid
+            if stub is None:
+                continue
 
             # --- no lock: remote call (RMI) ---
             try:
