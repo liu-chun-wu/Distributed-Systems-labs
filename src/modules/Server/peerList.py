@@ -118,6 +118,8 @@ class PeerList(object):
             # self.peers: {peer_id: orb.Stub(address)}
             for pid, stub in self.peers.items():
                 to_notify.append((pid, stub))
+        except Exception as e:
+            print(f"[destroy] Could not build notification list: {e}")
         finally:
             self.lock.release()
 
