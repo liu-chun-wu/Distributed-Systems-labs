@@ -209,8 +209,8 @@ class Request(threading.Thread):
                 return
 
             # DEBUG: show Name Service check() payloads (optional but useful)
-            if method_name == "check":
-                print(f"[NS-CHECK] from={self.addr} payload={req}", flush=True)
+            # if method_name == "check":
+            #     print(f"[NS-CHECK] from={self.addr} payload={req}", flush=True)
 
             # --- 3) Dispatch to owner object ---
             try:
