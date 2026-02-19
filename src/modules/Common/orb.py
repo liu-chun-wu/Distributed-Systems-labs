@@ -58,6 +58,20 @@ class Stub(object):
 
     def __init__(self, address):
         self.address = tuple(address)
+        self._remote_exceptions = {}
+
+    def _resolve_exception_class(self, exc_name):
+        global_exc_cls = globals().get(exc_name)
+        if isinstance(global_exc_cls, type):
+            return global_exc_cls
+
+        remote_exc_cls = self._remote_exceptions.get(exc_name)
+        if isinstance(remote_exc_cls, type):
+            return remote_exc_cls
+
+        exc_cls = type(exc_name, (BaseException, ), {})
+        self._remote_exceptions[exc_name] = exc_cls
+        return exc_cls
 
     def _rmi(self, method, *args):
         """
@@ -116,10 +130,7 @@ class Stub(object):
                 exc_args = [exc_args]
 
             # Dynamically create exception class if it does not exist locally.
-            exc_cls = globals().get(exc_name)
-            if exc_cls is None or not isinstance(exc_cls, type):
-                exc_cls = type(exc_name, (BaseException, ), {})
-                globals()[exc_name] = exc_cls
+            exc_cls = self._resolve_exception_class(exc_name)
 
             raise exc_cls(*exc_args)
 
