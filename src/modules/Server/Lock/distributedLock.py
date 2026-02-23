@@ -6,7 +6,6 @@
 #
 # Copyright 2012 Linkoping University
 # -----------------------------------------------------------------------------
-
 """Module for the distributed mutual exclusion implementation.
 
 This implementation is based on the second Ricart-Agrawala algorithm.
@@ -32,10 +31,79 @@ The implementation should satisfy the following requests:
 NO_TOKEN = 0
 TOKEN_PRESENT = 1
 TOKEN_HELD = 2
+"""sudo code for second Ricart-Agrawala algorithm:
+# Token-based Ricart-Agrawala (Second Algorithm)
+
+# Per-process state at process Pi:
+state ∈ { NO_TOKEN, TOKEN_PRESENT, TOKEN_HELD }          # Token state of Pi 
+C := 0                                                   # Lamport logical clock
+request[1..n] := 0                                       # request[j] = last request timestamp seen from Pj 
+token[1..n] := 0                                         # token[j] = last held token timestamp of Pj (only valid if Pi has token)
+
+----------------------------------------------------------------
+# Initialization (RI)
+# One process Px starts with the token.
+for each process Pi:
+    state := NO_TOKEN
+choose one process Px:
+    statePx := TOKEN_PRESENT
+for k in 1..n:
+    token[k] := 0
+for each process Pi, for k in 1..n:
+    request[k] := 0
+
+----------------------------------------------------------------
+# Request entry to critical section (RA)
+# Executed when Pi wants to enter CS
+on acquire():
+    if state == NO_TOKEN:
+        C := C + 1
+        TPi := C
+        multicast REQUEST(TPi, i) to all processes
+        wait until TOKEN is received
+    state := TOKEN_HELD
+    enter CS
+
+----------------------------------------------------------------
+# Handle incoming request (RH)
+# Executed at Pi when it receives REQUEST(TPj, j)
+on receive REQUEST(TPj, j):
+    request[j] := max(request[j], TPj)                   # record newest request time from Pj 
+    if state == TOKEN_PRESENT:                           # Pi has token but isn't using it
+        # trigger the same logic as release-rule RR2
+        try_pass_token_round_robin()
+
+----------------------------------------------------------------
+# Release critical section / pass token (RR)
+# Executed when Pi leaves CS, OR when Pi holds token unused and got a request
+on release():
+    state := TOKEN_PRESENT
+    try_pass_token_round_robin()
+
+procedure try_pass_token_round_robin():
+    # Search for a pending requester in round-robin order:
+    # i+1, i+2, ..., n, 1, 2, ..., i-1
+    for k in [i+1, i+2, ..., n, 1, 2, ..., i-1]:
+        if request[k] > token[k]:                        # pending iff request[k] > token[k] 
+            C := C + 1
+            token[i] := C                                # store Pi's last token-holding time in token 
+            state := NO_TOKEN
+            send TOKEN(token[1..n]) to Pk
+            break
+    # If no pending request found: keep token (stay TOKEN_PRESENT)
+# Round-robin is used to avoid starvation (fairness). 
+
+----------------------------------------------------------------
+# Handle incoming token
+on receive TOKEN(tok):
+    token := tok
+    state := TOKEN_PRESENT
+    # if acquire() is waiting, wake it up so it can do:
+    # state := TOKEN_HELD ; enter CS
+"""
 
 
 class DistributedLock(object):
-
     """Implementation of distributed mutual exclusion for a list of peers.
 
     Public methods:
