@@ -155,10 +155,38 @@ class DistributedLock(object):
         function is called.
 
         """
-        #
-        # Your code here.
-        #
-        pass
+        # Protect distributed-lock state with the same lock that protects peer_list.
+        self.peer_list.lock.acquire()
+        try:
+            # NOTE: peer_list.get_peers() returns a dict {pid: Stub(...)} for OTHER peers.
+            peers_dict = self.peer_list.get_peers()
+            all_pids = list(peers_dict.keys())
+
+            # Include myself as well (not stored in peer_list.peers).
+            my_pid = self.owner.id
+            if my_pid not in all_pids:
+                all_pids.append(my_pid)
+
+            all_pids = sorted(all_pids)
+
+            # Logical time starts at 0 for everyone.
+            self.time = 0
+
+            # request[pid] = last request timestamp seen from pid
+            self.request = {pid: 0 for pid in all_pids}
+
+            # Token is held by the peer with the smallest id at startup.
+            smallest_pid = all_pids[0]
+            if my_pid == smallest_pid:
+                # token[pid] = last time pid held the token
+                self.token = {pid: 0 for pid in all_pids}
+                self.state = TOKEN_PRESENT
+            else:
+                self.token = None
+                self.state = NO_TOKEN
+
+        finally:
+            self.peer_list.lock.release()
 
     def destroy(self):
         """ The object is being destroyed.
