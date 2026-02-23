@@ -73,7 +73,6 @@ class PeerList(object):
             print(f"[initialize] Failed to fetch peers from name service: {e}")
 
         # 2) Add peers locally (under lock) and notify them (RMI) in the SAME loop.
-        #    IMPORTANT: Never perform remote calls while holding the lock.
         for pid, paddr in discovered:
 
             # skip self and higher-id peers to avoid deadlocks (lower-id rule)
