@@ -331,11 +331,6 @@ class DistributedLock(object):
         cond_rlock = self.peer_list.lock
 
         with cond_rlock:
-            try:
-                self.peer_list.register_peer(pid)
-            except Exception as e:
-                print("error:", e)
-
             # Ensure request entry exists
             if pid not in self.request:
                 self.request[pid] = 0
@@ -349,10 +344,11 @@ class DistributedLock(object):
         cond_rlock = self.peer_list.lock
 
         with cond_rlock:
-            try:
-                self.peer_list.unregister_peer(pid)
-            except Exception as e:
-                print("error:", e)
+            if pid in self.peer_list.get_peers():
+                try:
+                    self.peer_list.unregister_peer(pid)
+                except Exception as e:
+                    print("error:", e)
 
             self.request.pop(pid, None)
             if self.token is not None:
