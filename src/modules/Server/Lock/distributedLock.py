@@ -22,7 +22,7 @@ The implementation should satisfy the following requests:
         detected as dead, the token, request, and peer_list
         dictionaries should be updated accordingly.
     --  when the peer that has the token (either TOKEN_PRESENT or
-        TOKEN_HELD) quits, it should print("... error:", e) the token to some other peer.
+        TOKEN_HELD) quits, it should print("error:", e) the token to some other peer.
     --  For simplicity, we shall not handle the case when the peer
         holding the token dies unexpectedly.
 
@@ -74,7 +74,7 @@ on receive REQUEST(TPj, j):
         try_pass_token_round_robin()
 
 ----------------------------------------------------------------
-# Release critical section / print("... error:", e) token (RR)
+# Release critical section / print("error:", e) token (RR)
 # Executed when Pi leaves CS, OR when Pi holds token unused and got a request
 on release():
     state := TOKEN_PRESENT
@@ -131,7 +131,7 @@ class DistributedLock(object):
 
     def _try_pass_token_to_pending_peer(self):
         """
-        Try to print("... error:", e) the token to some peer that has pending request.
+        Try to print("error:", e) the token to some peer that has pending request.
         """
         cond_rlock = self.peer_list.lock
 
@@ -183,11 +183,15 @@ class DistributedLock(object):
                 try:
                     self.peer_list.unregister_peer(pid)
                 except Exception as e:
-                    print("... error:", e)
+                    print("error:", e)
+                try:
+                    self.unregister_peer(pid)
+                except Exception as e:
+                    print("error:", e)
 
     def _try_pass_token_to_next_alive_peer(self):
         """
-        If there are no pending requests detected, optionally print("... error:", e) the token to the next peer
+        If there are no pending requests detected, optionally print("error:", e) the token to the next peer
         in ring order (depending on your lab’s intended behavior).
         """
         cond_rlock = self.peer_list.lock
@@ -238,7 +242,11 @@ class DistributedLock(object):
                 try:
                     self.peer_list.unregister_peer(pid)
                 except Exception as e:
-                    print("... error:", e)
+                    print("error:", e)
+                try:
+                    self.unregister_peer(pid)
+                except Exception as e:
+                    print("error:", e)
 
     def _prepare(self, token):
         """Prepare the token to be sent as a JSON message.
@@ -318,13 +326,13 @@ class DistributedLock(object):
         try:
             self._try_pass_token_to_pending_peer()
         except Exception as e:
-            print("... error:", e)
+            print("error:", e)
 
         if self.state != NO_TOKEN:
             try:
                 self._try_pass_token_to_next_alive_peer()
             except Exception as e:
-                print("... error:", e)
+                print("error:", e)
 
     def register_peer(self, pid):
         """Called when a new peer joins the system."""
@@ -386,7 +394,7 @@ class DistributedLock(object):
                     stub.request_token(t, my_pid)
                 except Exception as e:
                     dead.append(pid)
-                    print("... error:", e)
+                    print("error:", e)
 
         # Clean up dead peers AFTER the scan
         # --- Phase 3: wait for token under lock (obtain_token will notify) ---
@@ -395,7 +403,11 @@ class DistributedLock(object):
                 try:
                     self.peer_list.unregister_peer(pid)
                 except Exception as e:
-                    print("... error:", e)
+                    print("error:", e)
+                try:
+                    self.unregister_peer(pid)
+                except Exception as e:
+                    print("error:", e)
 
             try:
                 while self.state == NO_TOKEN:
@@ -404,7 +416,7 @@ class DistributedLock(object):
                 # Token is now present; enter critical section.
                 self.state = TOKEN_HELD
             except Exception as e:
-                print("... error:", e)
+                print("error:", e)
 
     def release(self):
         """Called when this object releases the lock."""
@@ -422,7 +434,7 @@ class DistributedLock(object):
         try:
             self._try_pass_token_to_pending_peer()
         except Exception as e:
-            print("... error:", e)
+            print("error:", e)
 
     def request_token(self, time, pid):
         """Called when some other object requests the token from us."""
@@ -439,7 +451,7 @@ class DistributedLock(object):
         try:
             self._try_pass_token_to_pending_peer()
         except Exception as e:
-            print("... error:", e)
+            print("error:", e)
 
     def obtain_token(self, token):
         """Called when some other object is giving us the token."""
