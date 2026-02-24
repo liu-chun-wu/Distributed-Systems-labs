@@ -22,7 +22,7 @@ The implementation should satisfy the following requests:
         detected as dead, the token, request, and peer_list
         dictionaries should be updated accordingly.
     --  when the peer that has the token (either TOKEN_PRESENT or
-        TOKEN_HELD) quits, it should pass the token to some other peer.
+        TOKEN_HELD) quits, it should print("... error:", e) the token to some other peer.
     --  For simplicity, we shall not handle the case when the peer
         holding the token dies unexpectedly.
 
@@ -74,7 +74,7 @@ on receive REQUEST(TPj, j):
         try_pass_token_round_robin()
 
 ----------------------------------------------------------------
-# Release critical section / pass token (RR)
+# Release critical section / print("... error:", e) token (RR)
 # Executed when Pi leaves CS, OR when Pi holds token unused and got a request
 on release():
     state := TOKEN_PRESENT
@@ -131,13 +131,13 @@ class DistributedLock(object):
 
     def _try_pass_token_to_pending_peer(self):
         """
-        Try to pass the token to some peer that has pending request.
+        Try to print("... error:", e) the token to some peer that has pending request.
         """
         cond_rlock = self.peer_list.lock
 
         with cond_rlock:
             # Take a snapshot to avoid "dict changed size during iteration"
-            peers_dict = dict(self.peer_list.get_speers())  # {pid: Stub}
+            peers_dict = dict(self.peer_list.get_peers())  # {pid: Stub}
             if not peers_dict:
                 return
 
@@ -156,16 +156,17 @@ class DistributedLock(object):
             if not self.token:
                 return
             tmp_token = dict(self.token)
+            tmp_request = dict(self.request)
             tmp_t = self.time + 1
             tmp_token[my_pid] = tmp_t
             dead = []
 
         for pid in scan_order:
             # A peer is "pending" if its request timestamp is newer than what the token records for it
-            if self.request[pid] > self.token[pid]:
+            if tmp_request[pid] > tmp_token[pid]:
                 try:
                     peers_dict[pid].obtain_token(self._prepare(tmp_token))
-                except Exception:
+                except Exception as e:
                     dead.append(pid)
                     continue
 
@@ -181,19 +182,19 @@ class DistributedLock(object):
             for pid in dead:
                 try:
                     self.peer_list.unregister_peer(pid)
-                except Exception:
-                    pass
+                except Exception as e:
+                    print("... error:", e)
 
-    def _try_pass_token_to_next_peer(self):
+    def _try_pass_token_to_next_alive_peer(self):
         """
-        If there are no pending requests detected, optionally pass the token to the next peer
+        If there are no pending requests detected, optionally print("... error:", e) the token to the next peer
         in ring order (depending on your lab’s intended behavior).
         """
         cond_rlock = self.peer_list.lock
 
         with cond_rlock:
             # Take a snapshot to avoid "dict changed size during iteration"
-            peers_dict = dict(self.peer_list.get_speers())  # {pid: Stub}
+            peers_dict = dict(self.peer_list.get_peers())  # {pid: Stub}
             if not peers_dict:
                 return
 
@@ -220,7 +221,7 @@ class DistributedLock(object):
             # A peer is "pending" if its request timestamp is newer than what the token records for it
             try:
                 peers_dict[pid].obtain_token(self._prepare(tmp_token))
-            except Exception:
+            except Exception as e:
                 dead.append(pid)
                 continue
 
@@ -236,8 +237,8 @@ class DistributedLock(object):
             for pid in dead:
                 try:
                     self.peer_list.unregister_peer(pid)
-                except Exception:
-                    pass
+                except Exception as e:
+                    print("... error:", e)
 
     def _prepare(self, token):
         """Prepare the token to be sent as a JSON message.
@@ -297,8 +298,8 @@ class DistributedLock(object):
                     self.token = None
                     self.state = NO_TOKEN
 
-            except Exception:
-                pass
+            except Exception as e:
+                print("... error:", e)
 
     def destroy(self):
         """ The object is being destroyed.
@@ -318,19 +319,19 @@ class DistributedLock(object):
                 # If we were in CS, mark ourselves as done (update token timestamp)
                 if self.state == TOKEN_HELD:
                     self.state = TOKEN_PRESENT
-            except Exception:
-                pass
+            except Exception as e:
+                print("... error:", e)
 
         try:
             self._try_pass_token_to_pending_peer()
-        except Exception:
-            pass
+        except Exception as e:
+            print("... error:", e)
 
         if self.state != NO_TOKEN:
             try:
-                self._try_pass_token_to_next_peer()
-            except Exception:
-                pass
+                self._try_pass_token_to_next_alive_peer()
+            except Exception as e:
+                print("... error:", e)
 
     def register_peer(self, pid):
         """Called when a new peer joins the system."""
@@ -346,8 +347,8 @@ class DistributedLock(object):
                 if self.token is not None and pid not in self.token:
                     self.token[pid] = 0
 
-            except Exception:
-                pass
+            except Exception as e:
+                print("... error:", e)
 
     def unregister_peer(self, pid):
         """Called when a peer leaves the system."""
@@ -358,8 +359,8 @@ class DistributedLock(object):
                 self.request.pop(pid, None)
                 if self.token is not None:
                     self.token.pop(pid, None)
-            except Exception:
-                pass
+            except Exception as e:
+                print("... error:", e)
 
     def acquire(self):
         """Called when this object tries to acquire the lock."""
@@ -388,28 +389,36 @@ class DistributedLock(object):
                 # IMPORTANT: Take a snapshot so we can do RPC outside the lock.
                 peers_snapshot = dict(
                     self.peer_list.get_peers())  # {pid: Stub}
-            except Exception:
+            except Exception as e:
                 return
 
         # --- Phase 2: broadcast request_token WITHOUT holding the lock (avoid blocking obtain_token/request_token handlers) ---
+        dead = []
         if peers_snapshot:
             for pid, stub in peers_snapshot.items():
                 try:
                     stub.request_token(t, my_pid)
-                except Exception:
-                    # Ignore failed peers; release/timeout logic elsewhere may clean them up.
-                    pass
+                except Exception as e:
+                    dead.append(pid)
+                    print("... error:", e)
 
+        # Clean up dead peers AFTER the scan
         # --- Phase 3: wait for token under lock (obtain_token will notify) ---
         with cond_rlock:
+            for pid in dead:
+                try:
+                    self.peer_list.unregister_peer(pid)
+                except Exception as e:
+                    print("... error:", e)
+
             try:
                 while self.state == NO_TOKEN:
                     cond_rlock.wait()
 
                 # Token is now present; enter critical section.
                 self.state = TOKEN_HELD
-            except Exception:
-                pass
+            except Exception as e:
+                print("... error:", e)
 
     def release(self):
         """Called when this object releases the lock."""
@@ -426,8 +435,8 @@ class DistributedLock(object):
 
         try:
             self._try_pass_token_to_pending_peer()
-        except Exception:
-            pass
+        except Exception as e:
+            print("... error:", e)
 
     def request_token(self, time, pid):
         """Called when some other object requests the token from us."""
@@ -441,13 +450,13 @@ class DistributedLock(object):
 
                 if self.state == NO_TOKEN or self.state == TOKEN_HELD:
                     return
-            except Exception:
-                pass
+            except Exception as e:
+                print("... error:", e)
 
         try:
             self._try_pass_token_to_pending_peer()
-        except Exception:
-            pass
+        except Exception as e:
+            print("... error:", e)
 
     def obtain_token(self, token):
         """Called when some other object is giving us the token."""
@@ -457,14 +466,29 @@ class DistributedLock(object):
 
         with cond_rlock:
             try:
-                # Convert JSON-safe token back to int-key dict
-                self.token = self._unprepare(token)
-                self.state = TOKEN_PRESENT
+                # 1) Convert JSON-safe token back to int-key dict
+                tok = self._unprepare(token)
 
-                # Wake up anyone waiting in acquire()
+                # 2) Define "known/alive" pids from our local view
+                my_pid = self.owner.id
+                known = set(self.peer_list.get_peers().keys())
+                known.add(my_pid)
+
+                # 3) Drop unknown pids from the received token
+                tok = {pid: ts for pid, ts in tok.items() if pid in known}
+
+                # 4) Align our local request dict to the same known set
+                #    - remove unknown entries
+                for pid in list(self.request.keys()):
+                    if pid not in known:
+                        self.request.pop(pid, None)
+
+                # 5) Install token + state + wake up waiters
+                self.token = tok
+                self.state = TOKEN_PRESENT
                 cond_rlock.notify_all()
-            except Exception:
-                pass
+            except Exception as e:
+                print("... error:", e)
 
     def display_status(self):
         """Print the status of this peer."""
@@ -473,11 +497,24 @@ class DistributedLock(object):
             nt = self.state == NO_TOKEN
             tp = self.state == TOKEN_PRESENT
             th = self.state == TOKEN_HELD
+
+            # Sort dicts by pid for stable output
+            req_sorted = {
+                pid: self.request[pid]
+                for pid in sorted(self.request)
+            } if self.request else {}
+            tok_sorted = None
+            if self.token is not None:
+                tok_sorted = {
+                    pid: self.token[pid]
+                    for pid in sorted(self.token)
+                }
+
             print("State   :: no token      : {0}".format(nt))
             print("           token present : {0}".format(tp))
             print("           token held    : {0}".format(th))
-            print("Request :: {0}".format(self.request))
-            print("Token   :: {0}".format(self.token))
+            print("Request :: {0}".format(req_sorted))
+            print("Token   :: {0}".format(tok_sorted))
             print("Time    :: {0}".format(self.time))
         finally:
             self.peer_list.lock.release()
