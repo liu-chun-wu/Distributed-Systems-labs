@@ -8,7 +8,6 @@
 #
 # Copyright 2012-2015 Linkoping University
 # -----------------------------------------------------------------------------
-
 """This is an implementation of a server that reads and writes data to
 a database.
 
@@ -41,19 +40,27 @@ rand.seed()
 description = """Database server replica. """
 parser = argparse.ArgumentParser(description=description)
 parser.add_argument(
-    "-p", "--port", metavar="PORT", dest="port", type=int,
-    default=rand.randint(1, 10000) + 40000, choices=range(40001, 50000),
+    "-p",
+    "--port",
+    metavar="PORT",
+    dest="port",
+    type=int,
+    default=rand.randint(1, 10000) + 40000,
+    choices=range(40001, 50000),
     help="Set the port to listen to. Values in [40001, 50000]. "
-         "The default value is chosen at random."
-)
-parser.add_argument(
-    "-t", "--type", metavar="TYPE", dest="type", default=object_type,
-    help="Set the type of the client."
-)
-parser.add_argument(
-    "-f", "--file", metavar="FILE", dest="file", default="dbs/fortune.db",
-    help="Set the database file. Default: dbs/fortune.db."
-)
+    "The default value is chosen at random.")
+parser.add_argument("-t",
+                    "--type",
+                    metavar="TYPE",
+                    dest="type",
+                    default=object_type,
+                    help="Set the type of the client.")
+parser.add_argument("-f",
+                    "--file",
+                    metavar="FILE",
+                    dest="file",
+                    default="dbs/fortune.db",
+                    help="Set the database file. Default: dbs/fortune.db.")
 opts = parser.parse_args()
 
 local_port = opts.port
@@ -61,14 +68,12 @@ db_file = opts.file
 server_type = opts.type
 assert server_type != "object", "Change the object type to something unique!"
 
-
 # -----------------------------------------------------------------------------
 # Auxiliary classes
 # -----------------------------------------------------------------------------
 
 
 class Server(orb.Peer):
-
     """Distributed mutual exclusion client class."""
 
     def __init__(self, local_address, ns_address, server_type, db_file):
@@ -80,12 +85,12 @@ class Server(orb.Peer):
         self.drwlock = DistributedReadWriteLock(self.distributed_lock)
         self.db = database.Database(db_file)
         self.dispatched_calls = {
-            "display_peers":      self.peer_list.display_peers,
-            "acquire":            self.distributed_lock.acquire,
-            "release":            self.distributed_lock.release,
-            "request_token":      self.distributed_lock.request_token,
-            "obtain_token":       self.distributed_lock.obtain_token,
-            "display_status":     self.distributed_lock.display_status
+            "display_peers": self.peer_list.display_peers,
+            "acquire": self.distributed_lock.acquire,
+            "release": self.distributed_lock.release,
+            "request_token": self.distributed_lock.request_token,
+            "obtain_token": self.distributed_lock.obtain_token,
+            "display_status": self.distributed_lock.display_status
         }
         orb.Peer.start(self)
         self.peer_list.initialize()
@@ -111,11 +116,23 @@ class Server(orb.Peer):
 
     def read(self):
         """Read a fortune from the database."""
+        """
+        read-any policy:
+        - Reads can be served by any replica.
+        - We only need local synchronization to protect the in-memory list/file against concurrent local writers.
+        """
+        # Acquire local read lock to allow concurrent readers but exclude local writers.
+        self.drwlock.read_acquire()
+        try:
+            # Read a random fortune from the local database replica.
+            return self.db.read()
 
-        #
-        # Your code here.
-        #
-        pass
+        except Exception as e:
+            print("error:", e)
+
+        finally:
+            # Always release the local read lock.
+            self.drwlock.read_release()
 
     def write(self, fortune):
         """Write a fortune to the database.
@@ -126,11 +143,52 @@ class Server(orb.Peer):
         copies.
 
         """
+        """
+        write-all (strict) policy:
+        - Obtain distributed mutual exclusion so only one peer at a time performs "write + replicate to all peers".
+        - Write locally, then replicate to every other known peer via write_local().
+        - If any replication fails, raise an exception to the client (strict write-all).
 
-        #
-        # Your code here.
-        #
-        pass
+        Note:
+        - Without a commit/rollback protocol, partial updates are possible if a peer fails mid-propagation; strict write-all is enforced by reporting failure.
+        """
+
+        self.drwlock.write_acquire()
+        try:
+            # 1) Write to the local replica first.
+            self.db.write(fortune)
+
+            # 2) Take a snapshot of current peers under the peer-list lock.
+            #    IMPORTANT: Do not iterate the shared dict without locking, and do not
+            #    hold the lock while performing network calls.
+            self.peer_list.lock.acquire()
+            try:
+                peers_snapshot = list(
+                    self.peer_list.peers.items())  # [(pid, stub), ...]
+            finally:
+                self.peer_list.lock.release()
+
+            # 3) Replicate to all other peers (write-all).
+            failures = []
+            for pid, stub in peers_snapshot:
+                try:
+                    stub.write_local(fortune)
+                except Exception as e:
+                    # Strict write-all: any failure makes the overall write fail.
+                    failures.append((pid, str(e)))
+
+            # 4) If any peer failed, raise to the client.
+            if failures:
+                details = "; ".join(
+                    [f"peer {pid}: {msg}" for pid, msg in failures])
+                raise RuntimeError(f"write-all failed: {details}")
+
+        except Exception as e:
+            print("error:", e)
+
+        finally:
+            # Always release local + distributed lock even if replication fails.
+            self.drwlock.write_release()
 
     def write_local(self, fortune):
         """Write a fortune to the database.
@@ -158,6 +216,7 @@ class Server(orb.Peer):
         self.peer_list.unregister_peer(pid)
         self.distributed_lock.unregister_peer(pid)
 
+
 # -----------------------------------------------------------------------------
 # The main program
 # -----------------------------------------------------------------------------
@@ -165,6 +224,10 @@ class Server(orb.Peer):
 # Initialize the client object.
 local_address = (socket.getfqdn(), local_port)
 p = Server(local_address, name_service_address, server_type, db_file)
+
+print("""\
+This peer:
+    id: {:>2}, address: {}""".format(p.id, p.address))
 
 
 def menu():
@@ -175,6 +238,7 @@ Choose one of the following commands:
     h  ::  print this menu,
     q  ::  exit.\
 """)
+
 
 command = ""
 cursor = "{}({})> ".format(p.type, p.id)
