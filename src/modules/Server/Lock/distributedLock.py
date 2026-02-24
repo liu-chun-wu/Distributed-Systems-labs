@@ -270,36 +270,32 @@ class DistributedLock(object):
         cond_rlock = self.peer_list.lock
 
         with cond_rlock:
-            try:
-                # NOTE: peer_list.get_peers() returns a dict {pid: Stub(...)} for OTHER peers.
-                peers_dict = self.peer_list.get_peers()
-                all_pids = list(peers_dict.keys())
+            # NOTE: peer_list.get_peers() returns a dict {pid: Stub(...)} for OTHER peers.
+            peers_dict = self.peer_list.get_peers()
+            all_pids = list(peers_dict.keys())
 
-                # Include myself as well (not stored in peer_list.peers).
-                my_pid = self.owner.id
-                if my_pid not in all_pids:
-                    all_pids.append(my_pid)
+            # Include myself as well (not stored in peer_list.peers).
+            my_pid = self.owner.id
+            if my_pid not in all_pids:
+                all_pids.append(my_pid)
 
-                all_pids = sorted(all_pids)
+            all_pids = sorted(all_pids)
 
-                # Logical time starts at 0 for everyone.
-                self.time = 0
+            # Logical time starts at 0 for everyone.
+            self.time = 0
 
-                # request[pid] = last request timestamp seen from pid
-                self.request = {pid: 0 for pid in all_pids}
+            # request[pid] = last request timestamp seen from pid
+            self.request = {pid: 0 for pid in all_pids}
 
-                # Token is held by the peer with the smallest id at startup.
-                smallest_pid = all_pids[0]
-                if my_pid == smallest_pid:
-                    # token[pid] = last time pid held the token
-                    self.token = {pid: 0 for pid in all_pids}
-                    self.state = TOKEN_PRESENT
-                else:
-                    self.token = None
-                    self.state = NO_TOKEN
-
-            except Exception as e:
-                print("... error:", e)
+            # Token is held by the peer with the smallest id at startup.
+            smallest_pid = all_pids[0]
+            if my_pid == smallest_pid:
+                # token[pid] = last time pid held the token
+                self.token = {pid: 0 for pid in all_pids}
+                self.state = TOKEN_PRESENT
+            else:
+                self.token = None
+                self.state = NO_TOKEN
 
     def destroy(self):
         """ The object is being destroyed.
@@ -311,16 +307,13 @@ class DistributedLock(object):
         cond_rlock = self.peer_list.lock
 
         with cond_rlock:
-            try:
-                # If we don't have a token, nothing special to do.
-                if self.state == NO_TOKEN or self.token is None:
-                    return
+            # If we don't have a token, nothing special to do.
+            if self.state == NO_TOKEN or self.token is None:
+                return
 
-                # If we were in CS, mark ourselves as done (update token timestamp)
-                if self.state == TOKEN_HELD:
-                    self.state = TOKEN_PRESENT
-            except Exception as e:
-                print("... error:", e)
+            # If we were in CS, mark ourselves as done (update token timestamp)
+            if self.state == TOKEN_HELD:
+                self.state = TOKEN_PRESENT
 
         try:
             self._try_pass_token_to_pending_peer()
@@ -338,29 +331,22 @@ class DistributedLock(object):
         cond_rlock = self.peer_list.lock
 
         with cond_rlock:
-            try:
-                # Ensure request entry exists
-                if pid not in self.request:
-                    self.request[pid] = 0
+            # Ensure request entry exists
+            if pid not in self.request:
+                self.request[pid] = 0
 
-                # If we currently have the token, the token structure must include pid too
-                if self.token is not None and pid not in self.token:
-                    self.token[pid] = 0
-
-            except Exception as e:
-                print("... error:", e)
+            # If we currently have the token, the token structure must include pid too
+            if self.token is not None and pid not in self.token:
+                self.token[pid] = 0
 
     def unregister_peer(self, pid):
         """Called when a peer leaves the system."""
         cond_rlock = self.peer_list.lock
 
         with cond_rlock:
-            try:
-                self.request.pop(pid, None)
-                if self.token is not None:
-                    self.token.pop(pid, None)
-            except Exception as e:
-                print("... error:", e)
+            self.request.pop(pid, None)
+            if self.token is not None:
+                self.token.pop(pid, None)
 
     def acquire(self):
         """Called when this object tries to acquire the lock."""
@@ -444,14 +430,11 @@ class DistributedLock(object):
         cond_rlock = self.peer_list.lock
 
         with cond_rlock:
-            try:
-                self.time = max(self.time, time) + 1
-                self.request[pid] = max(self.request.get(pid, 0), time)
+            self.time = max(self.time, time) + 1
+            self.request[pid] = max(self.request.get(pid, 0), time)
 
-                if self.state == NO_TOKEN or self.state == TOKEN_HELD:
-                    return
-            except Exception as e:
-                print("... error:", e)
+            if self.state == NO_TOKEN or self.state == TOKEN_HELD:
+                return
 
         try:
             self._try_pass_token_to_pending_peer()
@@ -465,30 +448,27 @@ class DistributedLock(object):
         cond_rlock = self.peer_list.lock
 
         with cond_rlock:
-            try:
-                # 1) Convert JSON-safe token back to int-key dict
-                tok = self._unprepare(token)
+            # 1) Convert JSON-safe token back to int-key dict
+            tok = self._unprepare(token)
 
-                # 2) Define "known/alive" pids from our local view
-                my_pid = self.owner.id
-                known = set(self.peer_list.get_peers().keys())
-                known.add(my_pid)
+            # 2) Define "known/alive" pids from our local view
+            my_pid = self.owner.id
+            known = set(self.peer_list.get_peers().keys())
+            known.add(my_pid)
 
-                # 3) Drop unknown pids from the received token
-                tok = {pid: ts for pid, ts in tok.items() if pid in known}
+            # 3) Drop unknown pids from the received token
+            tok = {pid: ts for pid, ts in tok.items() if pid in known}
 
-                # 4) Align our local request dict to the same known set
-                #    - remove unknown entries
-                for pid in list(self.request.keys()):
-                    if pid not in known:
-                        self.request.pop(pid, None)
+            # 4) Align our local request dict to the same known set
+            #    - remove unknown entries
+            for pid in list(self.request.keys()):
+                if pid not in known:
+                    self.request.pop(pid, None)
 
-                # 5) Install token + state + wake up waiters
-                self.token = tok
-                self.state = TOKEN_PRESENT
-                cond_rlock.notify_all()
-            except Exception as e:
-                print("... error:", e)
+            # 5) Install token + state + wake up waiters
+            self.token = tok
+            self.state = TOKEN_PRESENT
+            cond_rlock.notify_all()
 
     def display_status(self):
         """Print the status of this peer."""
