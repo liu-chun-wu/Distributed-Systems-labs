@@ -168,6 +168,7 @@ class DistributedLock(object):
                     peers_dict[pid].obtain_token(self._prepare(tmp_token))
                 except Exception as e:
                     dead.append(pid)
+                    print("error:", e)
                     continue
 
                 # Transfer succeeded: we no longer have the token
@@ -223,6 +224,7 @@ class DistributedLock(object):
                 peers_dict[pid].obtain_token(self._prepare(tmp_token))
             except Exception as e:
                 dead.append(pid)
+                print("error:", e)
                 continue
 
             # Transfer succeeded: we no longer have the token
