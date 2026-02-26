@@ -35,6 +35,10 @@ class DistributedReadWriteLock(readWriteLock.ReadWriteLock):
         # It is used ONLY for write operations (global critical section).
         self.distributed_lock = distributed_lock
 
+        # Local gate to serialize local writers before touching the distributed lock.
+        # This fixes the "multiple local writers" problem without modifying DistributedLock.
+        self._local_writer_gate = threading.Lock()
+
     # Public methods
 
     def write_acquire(self):
@@ -44,23 +48,30 @@ class DistributedReadWriteLock(readWriteLock.ReadWriteLock):
         to the rest of the peers.
 
         """
-
-        # 1) Obtain distributed mutual exclusion FIRST.
-        #    This ensures only one peer at a time is allowed to perform
-        #    the write + replication critical section system-wide.
-        self.distributed_lock.acquire()
-
-        # 2) After the distributed lock is held, obtain the local writer lock.
-        #    This blocks local readers/writers on this peer during the write.
+        # 0) Serialize local writers (same serverPeer) so only one thread interacts
+        #    with the distributed lock at a time.
+        self._local_writer_gate.acquire()
         try:
-            readWriteLock.ReadWriteLock.write_acquire(self)
-        except Exception:
-            # Defensive: if local acquisition fails, release the distributed lock
-            # to avoid holding the token forever.
+            # 1) Obtain distributed mutual exclusion FIRST.
+            #    This ensures only one peer at a time is allowed to perform
+            #    the write + replication critical section system-wide.
+            self.distributed_lock.acquire()
+
+            # 2) After the distributed lock is held, obtain the local writer lock.
+            #    This blocks local readers/writers on this peer during the write.
             try:
-                self.distributed_lock.release()
-            finally:
-                raise
+                readWriteLock.ReadWriteLock.write_acquire(self)
+            except Exception:
+                # Defensive: if local acquisition fails, release the distributed lock
+                # to avoid holding the token forever.
+                try:
+                    self.distributed_lock.release()
+                finally:
+                    raise
+        except Exception:
+            # If distributed acquisition fails, release the local gate as well.
+            self._local_writer_gate.release()
+            raise
 
     def write_release(self):
         """Release the rights to write into the database.
@@ -70,13 +81,17 @@ class DistributedReadWriteLock(readWriteLock.ReadWriteLock):
 
         """
 
-        # Always release the distributed lock even if something unexpected happens.
         try:
-            # 1) Release local writer lock (unblock local readers/writers).
-            readWriteLock.ReadWriteLock.write_release(self)
+            # Always release the distributed lock even if something unexpected happens.
+            try:
+                # 1) Release local writer lock (unblock local readers/writers).
+                readWriteLock.ReadWriteLock.write_release(self)
+            finally:
+                # 2) Release distributed lock (allow other peers to write).
+                self.distributed_lock.release()
         finally:
-            # 2) Release distributed lock (allow other peers to write).
-            self.distributed_lock.release()
+            # 3) Release local gate so the next local writer can proceed.
+            self._local_writer_gate.release()
 
     def write_acquire_local(self):
         readWriteLock.ReadWriteLock.write_acquire(self)
